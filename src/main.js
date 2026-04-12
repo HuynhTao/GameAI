@@ -2,100 +2,167 @@ const GAME_WIDTH = 1000;
 const GAME_HEIGHT = 680;
 const WORLD_WIDTH = 2000;
 
+// ==========================================
+// 1. LỚP CÂY QUYẾT ĐỊNH (DECISION TREE)
+// ==========================================
+class TreeNode {
+    evaluate() {}
+}
+
+class ConditionNode extends TreeNode {
+    constructor(conditionFunc, trueNode, falseNode) {
+        super();
+        this.conditionFunc = conditionFunc;
+        this.trueNode = trueNode;
+        this.falseNode = falseNode;
+    }
+    evaluate() {
+        if (this.conditionFunc()) {
+            return this.trueNode.evaluate();
+        } else {
+            return this.falseNode.evaluate();
+        }
+    }
+}
+
+class ActionNode extends TreeNode {
+    constructor(actionName) {
+        super();
+        this.actionName = actionName;
+    }
+    evaluate() {
+        return this.actionName;
+    }
+}
+
+// ==========================================
+// 2. THUẬT TOÁN TÌM ĐƯỜNG A*
+// ==========================================
+function findPathCustom(grid, start, target) {
+    const rows = grid.length;
+    const cols = grid[0].length;
+
+    let openList = [];
+    let closedSet = new Set();
+
+    let startNode = {
+        x: start.x,
+        y: start.y,
+        g: 0,
+        h: Math.abs(start.x - target.x) + Math.abs(start.y - target.y),
+        parent: null
+    };
+    startNode.f = startNode.g + startNode.h;
+    openList.push(startNode);
+
+    while (openList.length > 0) {
+        let current = openList.reduce((min, n) => n.f < min.f ? n : min, openList[0]);
+
+        if (current.x === target.x && current.y === target.y) {
+            let path = [];
+            while (current.parent) {
+                path.push({ x: current.x, y: current.y });
+                current = current.parent;
+            }
+            return path.reverse();
+        }
+
+        openList = openList.filter(n => n !== current);
+        closedSet.add(`${current.x},${current.y}`);
+
+        [[0, -1], [0, 1], [-1, 0], [1, 0]].forEach(([dx, dy]) => {
+            let nx = current.x + dx, ny = current.y + dy;
+
+            if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === 0 && !closedSet.has(`${nx},${ny}`)) {
+                let gScore = current.g + 1;
+                let neighbor = openList.find(n => n.x === nx && n.y === ny);
+
+                if (!neighbor || gScore < neighbor.g) {
+                    if (!neighbor) {
+                        neighbor = { x: nx, y: ny, parent: current };
+                        openList.push(neighbor);
+                    }
+                    neighbor.g = gScore;
+                    neighbor.h = Math.abs(nx - target.x) + Math.abs(ny - target.y);
+                    neighbor.f = neighbor.g + neighbor.h;
+                    neighbor.parent = current;
+                }
+            }
+        });
+    }
+    return null;
+}
+
+// ==========================================
+// 3. MAIN SCENE
+// ==========================================
 class MainScene extends Phaser.Scene {
     constructor() {
         super({ key: 'MainScene' });
     }
 
-    // ==========================================
-    // 1. TẢI TÀI NGUYÊN (PRELOAD)
-    // ==========================================
     preload() {
         this.load.image('bg', 'assets/background.png');
-        
-        // Player
+
         this.load.spritesheet('idle', 'assets/idle.png', { frameWidth: 96, frameHeight: 63 });
         this.load.spritesheet('walk', 'assets/walk.png', { frameWidth: 96, frameHeight: 63 });
         this.load.spritesheet('punch', 'assets/punch.png', { frameWidth: 96, frameHeight: 63 });
-        // Không cần tải 'hurt' nữa vì ta dùng hiệu ứng chớp đỏ giống Bot
-        
-        // Enemy
+
         this.load.spritesheet('enemy-idle1', 'assets/Player Beat Em Up Enemy/Idle-outline-enemy.png', { frameWidth: 32, frameHeight: 32 });
-        this.load.spritesheet('enemy-walk1', 'assets/Player Beat Em Up Enemy/Idle-outline-enemy.png', { frameWidth: 32, frameHeight: 32 });
+        this.load.spritesheet('enemy-walk1', 'assets/Player Beat Em Up Enemy/Idle-outline-enemy.png', { frameWidth: 32, frameHeight: 32 }); // Cần đổi ảnh walk cho bot nếu có
         this.load.spritesheet('enemy-punch1', 'assets/Player Beat Em Up Enemy/Punch-outline-enemy.png', { frameWidth: 32, frameHeight: 32 });
 
-        //vật cả
         this.load.image('car', 'assets/car.png');
         this.load.image('barrel', 'assets/barrel.png');
     }
 
-    // ==========================================
-    // 2. KHỞI TẠO BAN ĐẦU (CREATE)
-    // ==========================================
     create() {
-    this.isGameOver = false;
+        this.isGameOver = false;
 
-    // Môi trường
-    this.bg = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'bg').setOrigin(0, 0).setScrollFactor(0);
-    this.cameras.main.setBounds(0, 0, WORLD_WIDTH, GAME_HEIGHT);
-    this.physics.world.setBounds(0, 0, WORLD_WIDTH, GAME_HEIGHT);
+        this.bg = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'bg').setOrigin(0, 0).setScrollFactor(0);
+        this.cameras.main.setBounds(0, 0, WORLD_WIDTH, GAME_HEIGHT);
+        this.physics.world.setBounds(0, 0, WORLD_WIDTH, GAME_HEIGHT);
 
-    // Nút bấm
-    this.cursors = this.input.keyboard.createCursorKeys();
-    this.attackKey = this.input.keyboard.addKey('SPACE');
+        this.cursors = this.input.keyboard.createCursorKeys();
+        this.attackKey = this.input.keyboard.addKey('SPACE');
 
-    this.createAnimations();
-    
-    // THỨ TỰ QUAN TRỌNG: 
-    // 2. Tạo chướng ngại vật 
-    
-    // 1. Tạo nhân vật
-    this.setupPlayer();
-    this.setupEnemy(600, 500);
+        this.createAnimations();
 
-    this.setupObstacles(); 
-    
-    // 3. Thiết lập va chạm giữa Player và Vật cản (đã có trong setupObstacles)
-    
-    this.setupUI();
-    this.setupPathfinding();
-    `this.drawDebugGrid();`
-    this.cameras.main.startFollow(this.player);
-    this.setupPlayerCombatEvents();
+        this.setupPlayer();
+        this.setupEnemy(600, 500);
+        this.setupBotBrain(); 
 
-    this.input.keyboard.on('keydown-G', () => {
-    this.gridGraphics.visible = !this.gridGraphics.visible;
-    });
-    try {
+        this.setupObstacles();
+
+        this.setupUI();
         this.setupPathfinding();
-    } catch (error) {
-        console.warn("EasyStar error");
-    }
-}
+        this.drawDebugGrid();
 
-    // ==========================================
-    // 3. VÒNG LẶP GAME CHÍNH (UPDATE)
-    // ==========================================
+        this.cameras.main.startFollow(this.player);
+        this.setupPlayerCombatEvents();
+
+        
+        this.input.keyboard.on('keydown-G', () => {
+            this.gridGraphics.visible = !this.gridGraphics.visible;
+        });
+    }
+
     update() {
         this.bg.tilePositionX = this.cameras.main.scrollX;
-        
+
         if (!this.isGameOver) {
             this.updatePlayer();
             this.updateEnemy();
         }
-        // Sắp xếp thứ tự hiển thị theo trục Y
-        // Ai ở dưới (Y lớn hơn) thì hiện đè lên trên
+
         this.children.each(child => {
-            if (child.texture) { // Chỉ áp dụng cho sprite/image
+            if (child.texture) {
                 child.setDepth(child.y);
             }
         });
-        this.updateUI(); // UI luôn cập nhật kể cả khi Game Over
-    }
 
-    // ==========================================
-    // CÁC HÀM XỬ LÝ NHÂN VẬT & DI CHUYỂN
-    // ==========================================
+        this.updateUI();
+    }
 
     createAnimations() {
         const createAnim = (key, asset, end, rate, repeat = -1) => {
@@ -105,42 +172,42 @@ class MainScene extends Phaser.Scene {
         };
         createAnim('idle', 'idle', 3, 6);
         createAnim('walk', 'walk', 3, 8);
-        createAnim('punch', 'punch', 2, 10, 0); // repeat: 0 để đấm 1 lần rồi dừng
+        createAnim('punch', 'punch', 2, 10, 0);
         createAnim('enemy-idle-anim', 'enemy-idle1', 3, 6);
         createAnim('enemy-walk-anim', 'enemy-walk1', 3, 8);
         createAnim('enemy-punch-anim', 'enemy-punch1', 7, 10, 0);
     }
 
     setupPlayer() {
-    this.player = this.physics.add.sprite(200, 500, 'idle');
-    this.player.setScale(2).body.setAllowGravity(false);
-    this.player.setCollideWorldBounds(true);
-    this.player.setData({ hp: 100, maxHp: 100 });
-
-    // --- SỬA TẠI ĐÂY ---
-    // Giả sử sprite gốc cao 63px, ta chỉ lấy 15px ở phần chân để va chạm
-    this.player.body.setSize(30, 15); 
-    // Dịch box xuống dưới chân (tọa độ Y offset khoảng 48)
-    this.player.body.setOffset(33, 48); 
+        this.player = this.physics.add.sprite(200, 500, 'idle');
+        this.player.setScale(2).body.setAllowGravity(false);
+        this.player.setCollideWorldBounds(true);
+        this.player.setData({ hp: 100, maxHp: 100 });
+        this.player.body.setSize(30, 15);
+        this.player.body.setOffset(33, 48);
     }
 
-    // Hàm tạo Bot được làm riêng để có thể gọi lại nhiều lần (Hồi sinh)
     setupEnemy(x, y) {
         this.enemy = this.physics.add.sprite(x, y, 'enemy-idle1');
         this.enemy.setScale(4).body.setAllowGravity(false);
-        this.enemy.setData({ hp: 100, maxHp: 100, isPunching: false, canPunch: true });
+        this.enemy.setCollideWorldBounds(true);
 
-        // --- SỬA TẠI ĐÂY ---
-        // Vì scale là 4 nên sprite rất to, ta thu hẹp box va chạm lại
-        this.enemy.body.setSize(12, 6); 
-        // Căn chỉnh offset sao cho box hồng nằm đúng dưới chân Bot
-        this.enemy.body.setOffset(10, 26); 
+        
+        this.enemy.setData({
+            hp: 100, maxHp: 100,
+            isPunching: false, canPunch: true,
+            comboCount: 0,
+            lastHealTime: 0,
+            isRecovering: false
+        });
+
+        this.enemy.body.setSize(8, 6);
+        this.enemy.body.setOffset(10, 26);
 
         if (this.obstacles) {
             this.physics.add.collider(this.enemy, this.obstacles);
         }
 
-        // Gắn sự kiện đấm cho mỗi Bot mới sinh ra
         this.enemy.on('animationupdate', (anim, frame) => {
             if (this.enemy && anim.key === 'enemy-punch-anim' && frame.index === 4) {
                 let dist = Phaser.Math.Distance.Between(this.enemy.x, this.enemy.y, this.player.x, this.player.y);
@@ -148,28 +215,89 @@ class MainScene extends Phaser.Scene {
             }
         });
 
-        // Hồi chiêu đấm của Bot
         this.enemy.on('animationcomplete', (anim) => {
             if (this.enemy && anim.key === 'enemy-punch-anim') {
                 this.enemy.setData('isPunching', false);
-                this.time.delayedCall(1500, () => { if(this.enemy && this.enemy.active) this.enemy.setData('canPunch', true); });
+
+                let hpRatio = this.enemy.getData('hp') / this.enemy.getData('maxHp');
+                let comboCount = this.enemy.getData('comboCount');
+                let cooldown = 500; 
+
+               
+                if (hpRatio <= 0.5) {
+                    comboCount++;
+                    if (comboCount < 3) {
+                        cooldown = 0; 
+                        this.enemy.setData('comboCount', comboCount);
+                    } else {
+                        cooldown = 1200; 
+                        this.enemy.setData('comboCount', 0); 
+                    }
+                } else {
+                    this.enemy.setData('comboCount', 0); 
+                }
+
+                this.time.delayedCall(cooldown, () => {
+                    if (this.enemy && this.enemy.active) this.enemy.setData('canPunch', true);
+                });
             }
         });
+    }
+
+    setupBotBrain() {
+        const fleeAction = new ActionNode('FLEE');
+        const idleAction = new ActionNode('IDLE');
+        const punchAction = new ActionNode('PUNCH');
+        const chaseAction = new ActionNode('CHASE');
+
+        const canPunchNode = new ConditionNode(
+            () => {
+                let dist = Phaser.Math.Distance.Between(this.enemy.x, this.enemy.y, this.player.x, this.player.y);
+                return dist < 70 && Math.abs(this.enemy.y - this.player.y) < 30 && this.enemy.getData('canPunch');
+            },
+            punchAction,
+            chaseAction
+        );
+
+        const isSafeNode = new ConditionNode(
+            () => Phaser.Math.Distance.Between(this.enemy.x, this.enemy.y, this.player.x, this.player.y) > 250,
+            idleAction,
+            fleeAction
+        );
+
+        
+        this.decisionTree = new ConditionNode(
+            () => {
+                let hpRatio = this.enemy.getData('hp') / this.enemy.getData('maxHp');
+
+                
+                if (hpRatio <= 0.25) this.enemy.setData('isRecovering', true);
+
+                
+                if (hpRatio >= 0.40) this.enemy.setData('isRecovering', false);
+
+                return this.enemy.getData('isRecovering');
+            },
+            isSafeNode,
+            canPunchNode
+        );
     }
 
     updatePlayer() {
         if (!this.player || !this.player.active) return;
 
+        if (this.player.getData('isStunned')) {
+            return; 
+        }
         const speed = 200;
         const isPunching = this.player.anims.currentAnim?.key === 'punch' && this.player.anims.isPlaying;
 
-        // Xử lý bị đẩy lùi (giống Bot)
         if (Math.abs(this.player.body.velocity.x) > 50) {
             this.player.body.setVelocityX(this.player.body.velocity.x * 0.9);
-            if (isPunching) return; // Đang đấm mà bị đẩy thì chịu
+            if (isPunching) return;
         } else if (isPunching) {
-            this.player.setVelocity(0); // Đứng im khi đấm
-            return; 
+            this.player.setVelocity(0);
+            return;
         }
 
         this.player.setVelocity(0);
@@ -177,7 +305,7 @@ class MainScene extends Phaser.Scene {
 
         if (this.cursors.left.isDown) { this.player.setVelocityX(-speed); this.player.flipX = false; moving = true; }
         else if (this.cursors.right.isDown) { this.player.setVelocityX(speed); this.player.flipX = true; moving = true; }
-        
+
         if (this.cursors.up.isDown) { this.player.setVelocityY(-speed); moving = true; }
         else if (this.cursors.down.isDown) { this.player.setVelocityY(speed); moving = true; }
 
@@ -196,74 +324,137 @@ class MainScene extends Phaser.Scene {
     }
 
     updateEnemy() {
-        if (!this.enemy || !this.enemy.active || !this.enemy.body) return;
+        if (!this.enemy || !this.enemy.active) return;
 
-        // Xử lý Bot bị đẩy lùi
-        if (Math.abs(this.enemy.body.velocity.x) > 50) {
-            this.enemy.body.setVelocityX(this.enemy.body.velocity.x * 0.9);
+       
+        if (this.enemy.getData('isStunned')) {
             return; 
-        } 
-        
-        if (this.enemy.getData('isPunching')) return;
-
-        let dist = Phaser.Math.Distance.Between(this.enemy.x, this.enemy.y, this.player.x, this.player.y);
-        let diffY = Math.abs(this.enemy.y - this.player.y);
-
-        if (dist < 70 && diffY < 30 && this.enemy.getData('canPunch')) {
-            this.enemy.setVelocity(0);
-            this.enemy.setData({ isPunching: true, canPunch: false });
-            this.enemy.play('enemy-punch-anim', true);
-            this.enemy.flipX = this.player.x < this.enemy.x;
-        } 
-        else if (this.path && this.path.length > 0 && dist > 60) {
-            let next = this.path[0];
-            let tx = next.x * 32 + 16;
-            let ty = next.y * 32 + 400 + 16; // Tọa độ tâm của ô lưới tiếp theo
-
-            // Lấy tọa độ gót chân hiện tại của Bot
-            let feetX = this.enemy.body.center.x;
-            let feetY = this.enemy.body.bottom;
-
-            // Tính góc đi từ chân Bot đến ô lưới
-            let angle = Phaser.Math.Angle.Between(feetX, feetY, tx, ty);
-            this.enemy.body.setVelocity(Math.cos(angle) * 120, Math.sin(angle) * 120);
-
-            this.enemy.play('enemy-walk-anim', true);
-            this.enemy.flipX = tx < feetX;
-
-            // Kiểm tra xem gót chân đã bước tới ô lưới chưa
-            if (Phaser.Math.Distance.Between(feetX, feetY, tx, ty) < 10) {
-                this.path.shift();
-            }
-        } 
-        else {
-            this.enemy.setVelocity(0);
-            this.enemy.play('enemy-idle-anim', true);
         }
 
+       
+        if (this.enemy.getData('isPunching')) return;
+
+        const action = this.decisionTree.evaluate();
+        this.enemy.setData('currentAction', action);
+
+        this.enemy.setData('currentAction', action);
+        switch (action) {
+            case 'FLEE':
+                this.executeFlee();
+                break;
+            case 'PUNCH':
+                this.executePunch();
+                break;
+            case 'CHASE':
+                this.executePathfinding();
+                break;
+            case 'IDLE':
+                this.executeIdle();
+                break;
+        }
         this.enemy.y = Phaser.Math.Clamp(this.enemy.y, 400, 800);
     }
 
     // ==========================================
-    // CÁC HÀM CHIẾN ĐẤU & GAME OVER
+    // CÁC HÀM THỰC THI HÀNH ĐỘNG CỦA BOT
     // ==========================================
+    executeFlee() {
+        const speed = 100;
+        const dirX = this.enemy.x > this.player.x ? 1 : -1;
+        const dirY = this.enemy.y > this.player.y ? 1 : -1;
+
+        this.enemy.setVelocity(dirX * speed, dirY * speed);
+        this.enemy.flipX = dirX < 0; // Quay mặt ngược lại để chạy
+        this.enemy.play('enemy-walk-anim', true);
+    }
+
+    executePunch() {
+        if (!this.enemy.getData('canPunch')) return;
+
+        this.enemy.setVelocity(0);
+        this.enemy.setData('isPunching', true);
+        this.enemy.setData('canPunch', false);
+
+        this.enemy.flipX = this.player.x < this.enemy.x; // Quay mặt về phía player
+        this.enemy.play('enemy-punch-anim', true);
+    }
+
+    executePathfinding() {
+        if (!this.path || this.path.length === 0) {
+            this.enemy.setVelocity(0);
+            this.enemy.play('enemy-idle-anim', true);
+            return;
+        }
+
+        let nextNode = this.path[0];
+
+        
+        let targetX = nextNode.x * 32 + 16;
+        let targetY = nextNode.y * 32 + 400 + 16;
+
+        
+        let botX = this.enemy.body.center.x;
+        let botY = this.enemy.body.center.y;
+
+        let dx = targetX - botX;
+        let dy = targetY - botY;
+        let dist = Math.sqrt(dx * dx + dy * dy);
+        let speed = 120;
+
+       
+        if (dist > 15) {
+            this.enemy.setVelocityX((dx / dist) * speed);
+            this.enemy.setVelocityY((dy / dist) * speed);
+            this.enemy.flipX = this.enemy.body.velocity.x < 0;
+            this.enemy.play('enemy-walk-anim', true);
+        } else {
+            
+            this.path.shift();
+        }
+    }
+
+    executeIdle() {
+        this.enemy.setVelocity(0);
+        this.enemy.play('enemy-idle-anim', true);
+
+        
+        let currentTime = this.time.now;
+        let lastHealTime = this.enemy.getData('lastHealTime') || 0;
+        let hp = this.enemy.getData('hp');
+        let maxHp = this.enemy.getData('maxHp');
+
+        if (currentTime - lastHealTime >= 1000) { // Cứ mỗi 1000ms (1 giây)
+            let healLimit = maxHp * 0.4; // Ngưỡng 40%
+
+            if (hp < healLimit) {
+                let healAmount = maxHp * 0.05; // 5% lượng máu tối đa
+                let newHp = Math.min(hp + healAmount, healLimit); // Cập nhật không cho lố 40%
+                this.enemy.setData('hp', newHp);
+
+                // Hiệu ứng nhấp nháy xanh lá để nhận biết bot đang hồi máu
+                this.enemy.setTint(0x00ff00);
+                this.time.delayedCall(150, () => {
+                    if (this.enemy && this.enemy.active) this.enemy.clearTint();
+                });
+            }
+            this.enemy.setData('lastHealTime', currentTime);
+        }
+    }
 
     setupPlayerCombatEvents() {
-        // Gây sát thương
         this.player.on('animationupdate', (anim, frame) => {
             if (anim.key === 'punch' && (frame.index === 1 || frame.index === 2)) {
                 if (!this.enemy || !this.enemy.active || !this.enemy.body || this.enemy.alpha < 0.5) return;
-                
+
                 let dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, this.enemy.x, this.enemy.y);
                 let diffY = Math.abs(this.player.y - this.enemy.y);
                 let diffX = this.enemy.x - this.player.x;
                 const isFacingCorrect = (diffX > 0 && this.player.flipX) || (diffX < 0 && !this.player.flipX);
-                
+
                 if (dist < 110 && diffY < 50 && isFacingCorrect) this.hitEnemy();
             }
         });
 
-        // Tự động thu tay về idle sau khi đấm
         this.player.on('animationcomplete-punch', () => {
             if (this.player && this.player.active && !this.isGameOver) {
                 this.player.play('idle', true);
@@ -272,41 +463,71 @@ class MainScene extends Phaser.Scene {
     }
 
     hitPlayer() {
-        if (!this.player || !this.player.active || this.isGameOver) return;
+        if (!this.player || !this.player.active || this.isGameOver) return;
         
-        let hp = Math.max(0, this.player.getData('hp') - 10);
-        this.player.setData('hp', hp);
-        
-        // Hiệu ứng chớp đỏ giống Bot
-        this.player.setTint(0xff0000); 
-        this.time.delayedCall(150, () => { if(this.player && this.player.active) this.player.clearTint(); });
-        
-        // Bị đẩy lùi một chút
-        const dir = this.player.x < this.enemy.x ? -1 : 1;
-        this.player.setVelocityX(dir * 250);
+        // Nếu đang bị choáng thì không nhận thêm hiệu ứng choáng chồng lên (tùy chọn)
+        if (this.player.getData('isStunned')) return;
 
-        if (hp <= 0) {
-            this.triggerGameOver(); // CHẾT THẬT SỰ
-        } else {
-            this.cameras.main.shake(100, 0.005);
-        }
-    }
+        let hp = Math.max(0, this.player.getData('hp') -10);
+        this.player.setData('hp', hp);
+        
+        // HIỆU ỨNG CHOÁNG NHẸ
+        this.player.setData('isStunned', true);
+        this.player.setTint(0xff0000); // Chuyển sang màu vàng khi bị choáng
+        this.player.setVelocity(0, 0); // Dừng di chuyển ngay lập tức
+
+        // Sau 400ms (0.4 giây) thì hết choáng
+        this.time.delayedCall(200, () => { 
+            if(this.player && this.player.active) {
+                this.player.clearTint(); 
+                this.player.setData('isStunned', false);
+            }
+        });
+        
+        const dir = this.player.x < this.enemy.x ? -1 : 1;
+        this.player.setVelocityX(dir * 150); // Bị đẩy lùi nhẹ
+
+        if (hp <= 0) {
+            this.triggerGameOver(); 
+        } else {
+            this.cameras.main.shake(100, 0.005);
+        }
+    }
 
     hitEnemy() {
         if (!this.enemy || !this.enemy.active) return;
+        
+        
+        this.enemy.setData('isPunching', false); 
+        this.enemy.setData('canPunch', true); 
+        this.enemy.anims.stop(); 
 
-        let enemyHp = Math.max(0, this.enemy.getData('hp') - 20);
+        let enemyHp = Math.max(0, this.enemy.getData('hp') - 10);
         this.enemy.setData('hp', enemyHp);
 
-        this.enemy.setTint(0xff0000); 
-        this.time.delayedCall(150, () => { if (this.enemy && this.enemy.active) this.enemy.clearTint(); });
+       
+        this.enemy.setData('isStunned', true);
+        this.enemy.setTint(0xffaa00);
+        this.enemy.setVelocity(0, 0); 
+        this.enemy.play('enemy-idle-anim', true); 
 
+       
+        this.time.delayedCall(200, () => {
+            if (this.enemy && this.enemy.active) {
+                this.enemy.clearTint();
+                this.enemy.setData('isStunned', false);
+                // Sau khi hết choáng, ép AI tìm đường mới ngay lập tức
+                this.path = []; 
+            }
+        });
+
+        
         const dir = this.enemy.x > this.player.x ? 1 : -1;
-        this.enemy.setVelocityX(dir * 400);
+        this.enemy.setVelocityX(dir * 50);
 
         if (enemyHp <= 0) {
-            this.enemy.body.enable = false; 
-            this.enemy.removeAllListeners(); // Ngắt mọi sự kiện để tránh lỗi đấm lây
+            this.enemy.body.enable = false;
+            this.enemy.removeAllListeners();
             this.enemy.setVelocity(0);
 
             this.tweens.add({
@@ -314,12 +535,11 @@ class MainScene extends Phaser.Scene {
                 alpha: 0,
                 scale: 0,
                 duration: 500,
-                onComplete: () => { 
+                onComplete: () => {
                     if (this.enemy) {
                         this.enemy.destroy();
-                        this.enemy = null; 
-                        
-                        // HỒI SINH BOT MỚI SAU 2 GIÂY NẾU GAME CHƯA OVER
+                        this.enemy = null;
+
                         if (!this.isGameOver) {
                             this.time.delayedCall(2000, () => { this.respawnEnemy(); });
                         }
@@ -333,7 +553,6 @@ class MainScene extends Phaser.Scene {
     }
 
     respawnEnemy() {
-        // Sinh ra xa Player một chút để không bị đè lên nhau
         let spawnX = this.player.x > WORLD_WIDTH / 2 ? this.player.x - 300 : this.player.x + 300;
         let spawnY = Phaser.Math.Between(450, 700);
         this.setupEnemy(spawnX, spawnY);
@@ -341,13 +560,11 @@ class MainScene extends Phaser.Scene {
 
     triggerGameOver() {
         this.isGameOver = true;
-        
-        // Vô hiệu hóa Player
+
         this.player.body.enable = false;
         this.player.setVelocity(0);
-        this.player.setTint(0x555555); // Đổi màu xám xịt
-        
-        // Hiệu ứng ngã quỵ (xoay 90 độ và rớt xuống một chút)
+        this.player.setTint(0x555555);
+
         this.tweens.add({
             targets: this.player,
             angle: 90,
@@ -357,110 +574,143 @@ class MainScene extends Phaser.Scene {
 
         this.cameras.main.shake(400, 0.03);
 
-        // Hiển thị chữ Game Over
-        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 50, 'GAME OVER', { 
-            fontSize: '80px', fill: '#ff0000', fontStyle: 'bold', stroke: '#000', strokeThickness: 6 
+        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 50, 'GAME OVER', {
+            fontSize: '80px', fill: '#ff0000', fontStyle: 'bold', stroke: '#000', strokeThickness: 6
         }).setOrigin(0.5).setScrollFactor(0).setDepth(200);
 
-        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 30, 'Nhấn F5 để chơi lại', { 
+        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 30, 'Nhấn F5 để chơi lại', {
             fontSize: '24px', fill: '#ffffff'
         }).setOrigin(0.5).setScrollFactor(0).setDepth(200);
     }
 
-    // ==========================================
-    // CÁC HÀM UI & BẢN ĐỒ
-    // ==========================================
-
     setupUI() {
         this.uiGraphics = this.add.graphics().setScrollFactor(0).setDepth(100);
-        
+
         this.add.text(20, 20, 'PLAYER', { fontSize: '18px', fill: '#fff', fontStyle: 'bold' }).setScrollFactor(0).setDepth(100);
         this.enemyLabel = this.add.text(GAME_WIDTH - 120, 20, 'ENEMY', { fontSize: '18px', fill: '#fff', fontStyle: 'bold' }).setScrollFactor(0).setDepth(100);
 
-        // ==========================================
-        // THÊM UI DEBUG CHO A*
-        // ==========================================
-        
-        // 1. Text góc dưới bên phải hiển thị mảng tọa độ
-        this.aStarText = this.add.text(GAME_WIDTH - 20, GAME_HEIGHT - 20, 'A* Path: []', { 
-            fontSize: '16px', 
-            fill: '#00ff00', 
-            backgroundColor: '#000000aa', // Nền đen mờ để dễ đọc
-            padding: { x: 10, y: 5 } 
+        // BẢNG LOG CHI TIẾT (SUPER DETAILED)
+        this.botLogText = this.add.text(GAME_WIDTH - 20, 90, 'Đang tải dữ liệu AI...', {
+            fontSize: '13px',
+            fontFamily: 'monospace',
+            fill: '#00ffcc',
+            backgroundColor: '#000000dd',
+            padding: { x: 12, y: 12 },
+            lineSpacing: 6
         })
-        .setOrigin(1, 1) // Origin (1,1) giúp text tự động canh sát góc phải dưới
-        .setScrollFactor(0)
-        .setDepth(200);
+            .setOrigin(1, 0)
+            .setScrollFactor(0)
+            .setDepth(200);
 
-        // 2. Graphics để vẽ đường chỉ thị đi lại trên Map (tùy chọn)
-        this.debugGraphics = this.add.graphics().setDepth(90); // Dưới UI một chút
-
+        this.debugGraphics = this.add.graphics().setDepth(90);
         this.gridGraphics = this.add.graphics().setDepth(5);
     }
 
     updateUI() {
         this.uiGraphics.clear();
 
-        if (this.player && this.player.active) {
-            this.drawStaticHB(20, 45, 200, 20, this.player.getData('hp'), this.player.getData('maxHp'), true);
+        // VẼ HP PLAYER
+        if (this.player) {
+            this.drawStaticHB(20, 50, 200, 20, this.player.getData('hp'), this.player.getData('maxHp'), true);
         }
 
-        if (this.enemy && this.enemy.active && this.enemy.getData('hp') > 0) {
-            this.enemyLabel.setVisible(true);
-            this.drawStaticHB(GAME_WIDTH - 220, 45, 200, 20, this.enemy.getData('hp'), this.enemy.getData('maxHp'), false);
-        } else {
-            this.enemyLabel.setVisible(false); 
-        }
-        this.uiGraphics.clear();
-
-        // [Code cũ của bạn giữ nguyên: Vẽ máu Player và Enemy...]
-        if (this.player && this.player.active) {
-            this.drawStaticHB(20, 45, 200, 20, this.player.getData('hp'), this.player.getData('maxHp'), true);
+        // VẼ HP ENEMY
+        if (this.enemy) {
+            this.drawStaticHB(GAME_WIDTH - 220, 50, 200, 20, this.enemy.getData('hp'), this.enemy.getData('maxHp'), false);
         }
 
-        if (this.enemy && this.enemy.active && this.enemy.getData('hp') > 0) {
-            this.enemyLabel.setVisible(true);
-            this.drawStaticHB(GAME_WIDTH - 220, 45, 200, 20, this.enemy.getData('hp'), this.enemy.getData('maxHp'), false);
-        } else {
-            this.enemyLabel.setVisible(false); 
+        // CẬP NHẬT LOG CHI TIẾT
+        if (this.enemy && this.enemy.active && this.player && this.player.active) {
+            
+            // 1. Chỉ số cơ bản
+            let dist = Math.round(Phaser.Math.Distance.Between(this.player.x, this.player.y, this.enemy.x, this.enemy.y));
+            let action = this.enemy.getData('currentAction') || 'NONE';
+            let hp = this.enemy.getData('hp');
+            let maxHp = this.enemy.getData('maxHp');
+            let hpRatio = hp / maxHp;
+
+            // 2. Chỉ số Vật lý & Trạng thái
+            let vx = Math.round(this.enemy.body.velocity.x);
+            let vy = Math.round(this.enemy.body.velocity.y);
+            let facing = this.enemy.flipX ? 'Trái (<)' : 'Phải (>)';
+            let currentAnim = this.enemy.anims.currentAnim ? this.enemy.anims.currentAnim.key : 'none';
+            let canPunch = this.enemy.getData('canPunch') ? 'CÓ' : 'ĐANG COOLDOWN';
+
+            // 3. Tọa độ lưới (Grid)
+            let botGridX = Math.floor(this.enemy.body.center.x / 32);
+            let botGridY = Math.floor((this.enemy.body.center.y - 400) / 32);
+            let pGridX = Math.floor(this.player.body.center.x / 32);
+            let pGridY = Math.floor((this.player.body.center.y - 400) / 32);
+
+            // 4. Phân tích Lý luận của AI (Reasoning)
+            let reasoning = "";
+            if (this.enemy.getData('isRecovering')) {
+                reasoning = dist > 250 ? "[Đang hồi sức] -> Nghỉ ngơi & Hồi máu" : "[Máu thấp & Nguy hiểm] -> BỎ CHẠY";
+            } else {
+                if (dist < 70 && Math.abs(this.enemy.y - this.player.y) < 30 && this.enemy.getData('canPunch')) {
+                    let cCount = this.enemy.getData('comboCount');
+                    reasoning = cCount > 0 ? `[Liên Hoàn Combo] -> HIT ${cCount + 1}` : `[Trong tầm đánh & Sẵn sàng] -> ĐẤM`;
+                } else {
+                    reasoning = "[Ngoài tầm đánh / Đang Cooldown] -> TÌM ĐƯỜNG";
+                }
+            }
+
+            // 5. Chi tiết đường đi A* (Hiển thị 4 node tiếp theo)
+
+            let pathPreview = "Không có đường";
+            if (this.path && this.path.length > 0) {
+                let nodes = this.path.slice(0, 4).map(p => `[${p.x},${p.y}]`);
+                pathPreview = nodes.join(" → ");
+                if (this.path.length > 4) pathPreview += " ...";
+            }
+
+            // LẮP RÁP CHUỖI TEXT
+            let isStunned = this.enemy.getData('isStunned') ? 'BỊ CHOÁNG 😵' : 'BÌNH THƯỜNG';
+            let logString =
+                `🧠 [QUYẾT ĐỊNH AI]\n` +
+                `Trạng thái:  [ ${this.enemy.getData('isStunned') ? 'STUNNED' : action} ]\n` +
+                `Cơ thể:      ${isStunned}\n` +
+                `Lý do:      ${this.enemy.getData('isStunned') ? 'Bị trúng đòn của Player' : reasoning}\n\n` +
+                `🏃 [TRẠNG THÁI VẬT LÝ]\n` +
+                `HP:         ${hp}/${maxHp} (${Math.round(hpRatio * 100)}%)\n` +
+                `Khoảng cách:${dist} px\n` +
+                `Hướng mặt:  ${facing} | Hoạt ảnh: ${currentAnim}\n` +
+                `Vận tốc:    Vx: ${vx}, Vy: ${vy}\n` +
+                `Sẵn sàng đấm: ${canPunch}\n\n` +
+                `🗺️ [A* PATHFINDING]\n` +
+                `Bot Grid:   [${botGridX}, ${botGridY}] \n` +
+                `Player Grid:[${pGridX}, ${pGridY}]\n` +
+                `Số bước A*: ${this.path ? this.path.length : 0} bước\n` +
+                `Lộ trình:   ${pathPreview}`;
+
+            this.botLogText.setText(logString);
+        } else if (!this.enemy || !this.enemy.active) {
+            this.botLogText.setText('💀 BOT ĐÃ BỊ TIÊU DIỆT\nChờ hồi sinh...');
         }
 
-        // ==========================================
-        // CẬP NHẬT GIAO DIỆN DEBUG A*
-        // ==========================================
-        this.debugGraphics.clear(); // Xóa đường vẽ cũ mỗi frame
-
-        if (this.path && this.path.length > 0 && this.enemy && this.enemy.active) {
-            // 1. Cập nhật Text ở góc dưới phải (Chỉ hiển thị 4 node tiếp theo cho đỡ dài)
-            let pathString = this.path.slice(0, 4).map(p => `(${p.x},${p.y})`).join(' -> ');
-            this.aStarText.setText(`A* Nodes: ${pathString}`);
-
-            // 2. Vẽ đường Line màu xanh lá trên map để thấy rõ Bot đi thế nào
+        
+        this.debugGraphics.clear();
+        if (this.path && this.path.length > 0 && this.enemy?.active) {
             this.debugGraphics.lineStyle(2, 0x00ff00, 0.8);
             this.debugGraphics.beginPath();
-            
-            // Điểm bắt đầu kẻ là vị trí hiện tại của con Bot
-            this.debugGraphics.moveTo(this.enemy.x, this.enemy.y);
-            
-            // Kẻ tới từng điểm trong mảng path
+            this.debugGraphics.moveTo(this.enemy.body.center.x, this.enemy.body.center.y);
             for (let i = 0; i < this.path.length; i++) {
                 let p = this.path[i];
-                // Tính toán tọa độ thực tế giống hệt cách bạn cho Bot di chuyển
                 let tx = p.x * 32 + 16;
-                let ty = p.y * 32 + 416; 
-                this.debugGraphics.lineTo(tx, ty);
+                let ty = p.y * 32 + 400 + 16;
+                if (i === this.path.length - 1 && this.player?.active) {
+                    this.debugGraphics.lineTo(this.player.body.center.x, this.player.body.center.y);
+                } else {
+                    this.debugGraphics.lineTo(tx, ty);
+                }
             }
             this.debugGraphics.strokePath();
-            
-        } else {
-            // Nếu không có path (đã tới nơi hoặc đang tấn công)
-            this.aStarText.setText('A* Nodes: Idle / Attacking');
         }
     }
 
     drawStaticHB(x, y, width, height, currentHp, maxHp, isPlayer = true) {
         const ratio = Math.max(0, currentHp / maxHp);
-        
+
         this.uiGraphics.lineStyle(2, 0xffffff);
         this.uiGraphics.strokeRect(x, y, width, height);
         this.uiGraphics.fillStyle(0x000000, 0.7);
@@ -474,105 +724,78 @@ class MainScene extends Phaser.Scene {
     }
 
     setupPathfinding() {
-       if (typeof EasyStar === 'undefined') return;
-        this.finder = new EasyStar.js();
-        
-        // Tạo lưới trống
         this.grid = Array.from({ length: 13 }, () => new Array(63).fill(0));
 
-        // Đánh dấu vật cản lên lưới
-        // Đánh dấu vật cản lên lưới (TỰ ĐỘNG THEO PHYSICS BODY)
         if (this.obstacles) {
             this.obstacles.getChildren().forEach(obs => {
-                // Lấy tọa độ 4 cạnh của cái viền xanh dương
-                let left = obs.body.left;
-                let right = obs.body.right;
-                let top = obs.body.top;
-                let bottom = obs.body.bottom;
+                // body.position đã tính offset thực tế sau updateFromGameObject()
+                let bodyLeft   = obs.body.position.x;
+                let bodyTop    = obs.body.position.y;
+                let bodyRight  = bodyLeft + obs.body.width;
+                let bodyBottom = bodyTop  + obs.body.height;
 
-                // Quy đổi tọa độ Pixel sang tọa độ Grid
-                let startGridX = Math.floor(left / 32);
-                let endGridX = Math.floor(right / 32);
-                // Nhớ trừ 400 vì bản đồ di chuyển của bạn bắt đầu từ Y=400
-                let startGridY = Math.floor((top - 400) / 32);
-                let endGridY = Math.floor((bottom - 400) / 32);
+                // Đánh dấu TẤT CẢ các ô mà hitbox đè lên
+                let gxStart = Math.floor(bodyLeft / 32);
+                let gxEnd   = Math.floor((bodyRight - 1) / 32);
+                let gyStart = Math.floor((bodyTop - 400) / 32);
+                let gyEnd   = Math.floor((bodyBottom - 1 - 400) / 32);
 
-                // Tô đỏ tất cả các ô lưới nằm trong vùng viền xanh dương
-                for (let y = startGridY; y <= endGridY; y++) {
-                    for (let x = startGridX; x <= endGridX; x++) {
-                        if (x >= 0 && x < 63 && y >= 0 && y < 13) {
-                            this.grid[y][x] = 1; 
+                for (let gy = gyStart; gy <= gyEnd; gy++) {
+                    for (let gx = gxStart; gx <= gxEnd; gx++) {
+                        if (gy >= 0 && gy < this.grid.length && gx >= 0 && gx < this.grid[0].length) {
+                            this.grid[gy][gx] = 1;
                         }
                     }
                 }
             });
+            this.drawDebugGrid();
         }
 
-        this.finder.setGrid(this.grid);
-        this.finder.setAcceptableTiles([0]);
-        this.finder.enableDiagonals();
-        this.finder.enableCornerCutting(false);
-        
-        // [Phần vòng lặp this.time.addEvent giữ nguyên như cũ của bạn...]
-        this.time.addEvent({ 
-            delay: 500, loop: true, 
+        this.time.addEvent({
+            delay: 500,
+            loop: true,
             callback: () => {
-                if(this.enemy && this.enemy.active && this.player && this.player.active && !this.isGameOver) {
-                    // Dùng center.x và bottom để lấy đúng tọa độ dưới gót chân
-                    let startX = Math.floor(this.enemy.body.center.x / 32);
-                    let startY = Math.floor((this.enemy.body.bottom - 400) / 32);
-                    let endX = Math.floor(this.player.body.center.x / 32);
-                    let endY = Math.floor((this.player.body.bottom - 400) / 32);
+                if (!this.enemy || !this.player || this.isGameOver) return;
 
-                    startX = Phaser.Math.Clamp(startX, 0, 62);
-                    startY = Phaser.Math.Clamp(startY, 0, 12);
-                    endX = Phaser.Math.Clamp(endX, 0, 62);
-                    endY = Phaser.Math.Clamp(endY, 0, 12);
+                // Tọa độ Start: Lấy từ TÂM hitbox của Bot
+                let start = {
+                    x: Phaser.Math.Clamp(Math.floor(this.enemy.body.center.x / 32), 0, 62),
+                    y: Phaser.Math.Clamp(Math.floor((this.enemy.body.center.y - 400) / 32), 0, 12)
+                };
 
-                    // Nhích chân ra ngoài nếu lỡ dẫm vào ô vật cản (ô màu đỏ)
-                    if (this.grid[startY][startX] === 1) {
-                        if (startX > 0 && this.grid[startY][startX - 1] === 0) startX--;
-                        else if (startX < 62 && this.grid[startY][startX + 1] === 0) startX++;
-                    }
+                // Tọa độ Target: Lấy từ TÂM hitbox của Player
+                let target = {
+                    x: Phaser.Math.Clamp(Math.floor(this.player.body.center.x / 32), 0, 62),
+                    y: Phaser.Math.Clamp(Math.floor((this.player.body.center.y - 400) / 32), 0, 12)
+                };
 
-                    this.finder.findPath(startX, startY, endX, endY, (path) => { 
-                        if (path) this.path = path; 
-                    });
-                    this.finder.calculate();
+                const newPath = findPathCustom(this.grid, start, target);
+                if (newPath) {
+                    this.path = newPath;
                 }
-            } 
+            }
         });
-}
-     
+    }
+
     setupObstacles() {
         this.obstacles = this.physics.add.staticGroup();
 
-        // --- 1. CHIẾC XE ---
-        const car = this.obstacles.create(500, 500, 'car').setScale(2).setOrigin(0.5);
-        car.setData('type', 'car'); 
-        
-        // BƯỚC 1: Bắt buộc cập nhật body theo scale mới TRƯỚC
-        car.body.updateFromGameObject(); 
+        const car = this.obstacles.create(480, 480, 'car').setScale(2).setOrigin(0.5);
+        car.setData('type', 'car');
+        car.body.updateFromGameObject();
+        car.body.setSize(250, 20); // Chiều rộng 240, chỉ cao 40 pixel ở phần bánh xe
+        car.body.setOffset(20, 72); // Tinh chỉnh tọa độ Y để đẩy box xuống sát gầm xe  
 
-        // BƯỚC 2: Mới ép lại kích thước và dịch chuyển SAU
-        car.body.setSize(260, 35); // Chiều rộng 240, chỉ cao 40 pixel ở phần bánh xe
-        car.body.setOffset(10, 65); // Tinh chỉnh tọa độ Y để đẩy box xuống sát gầm xe
-
-        // --- 2. THÙNG PHUY ---
         const barrel = this.obstacles.create(900, 580, 'barrel').setScale(2).setOrigin(0.5);
         barrel.setData('type', 'barrel');
-        
-        // Tương tự, gọi update trước
-        barrel.body.updateFromGameObject(); 
-        
-        // Rồi mới ép size và offset
-        barrel.body.setSize(110, 45); 
-        barrel.body.setOffset(10, 40); 
+        barrel.body.updateFromGameObject();
+        barrel.body.setSize(110, 20);
+        barrel.body.setOffset(10, 65);
 
-        // Gán va chạm
         this.physics.add.collider(this.player, this.obstacles);
         this.physics.add.collider(this.enemy, this.obstacles);
     }
+
     drawDebugGrid() {
         if (!this.grid) return;
         this.gridGraphics.clear();
@@ -580,8 +803,7 @@ class MainScene extends Phaser.Scene {
         for (let y = 0; y < this.grid.length; y++) {
             for (let x = 0; x < this.grid[y].length; x++) {
                 let tx = x * 32;
-                // SỬA 350 THÀNH 400 CHO KHỚP VỚI BẢN ĐỒ A*
-                let ty = y * 32 + 400; 
+                let ty = y * 32 + 400;
 
                 if (this.grid[y][x] === 1) {
                     this.gridGraphics.fillStyle(0xff0000, 0.3);
@@ -601,71 +823,47 @@ class MenuScene extends Phaser.Scene {
     }
 
     preload() {
-        // Tải ảnh nền cho menu nếu có, hoặc dùng tạm màu nền
-        this.load.image('menu-bg', 'assets/background.png'); 
+        this.load.image('menu-bg', 'assets/background.png');
     }
 
     create() {
-        // 1. Thêm ảnh nền (lấy từ assets của bạn)
         let bg = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'menu-bg');
         bg.setDisplaySize(GAME_WIDTH, GAME_HEIGHT);
-        bg.setTint(0x444444); // Làm tối nền đi một chút để nổi chữ
+        bg.setTint(0x444444);
 
-        // 2. Tiêu đề Game
         this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 3, 'Game', {
-            fontSize: '80px',
-            fill: '#fff',
-            fontStyle: 'bold',
-            stroke: '#000',
-            strokeThickness: 8
+            fontSize: '80px', fill: '#fff', fontStyle: 'bold', stroke: '#000', strokeThickness: 8
         }).setOrigin(0.5);
 
-        // 3. Nút Start (Dùng Text làm nút cho nhanh và phong cách)
         const startBtn = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 50, 'START GAME', {
-            fontSize: '40px',
-            fill: '#ffcc00',
-            backgroundColor: '#000',
-            padding: { x: 20, y: 10 }
+            fontSize: '40px', fill: '#ffcc00', backgroundColor: '#000', padding: { x: 20, y: 10 }
         })
-        .setOrigin(0.5)
-        .setInteractive({ useHandCursor: true }); // Biến text thành nút bấm được
+            .setOrigin(0.5)
+            .setInteractive({ useHandCursor: true });
 
-        // Hiệu ứng khi di chuột vào nút
         startBtn.on('pointerover', () => startBtn.setStyle({ fill: '#ffffff' }));
         startBtn.on('pointerout', () => startBtn.setStyle({ fill: '#ffcc00' }));
+        startBtn.on('pointerdown', () => { this.scene.start('MainScene'); });
 
-        // Sự kiện khi Click
-        startBtn.on('pointerdown', () => {
-            this.scene.start('MainScene'); // Chuyển sang màn chơi chính
-        });
-
-        // 4. Hướng dẫn điều khiển nhỏ bên dưới
         this.add.text(GAME_WIDTH / 2, GAME_HEIGHT - 100, 'Arrows: Move | Space: Punch', {
-            fontSize: '20px',
-            fill: '#aaaaaa'
+            fontSize: '20px', fill: '#aaaaaa'
         }).setOrigin(0.5);
 
-        // Làm tiêu đề nhấp nháy hoặc phóng to thu nhỏ nhẹ
         this.tweens.add({
-            targets: startBtn,
-            scale: 1.1,
-            duration: 800,
-            yoyo: true,
-            repeat: -1
+            targets: startBtn, scale: 1.1, duration: 800, yoyo: true, repeat: -1
         });
     }
-    
 }
+
 const config = {
     type: Phaser.AUTO,
     width: GAME_WIDTH,
     height: GAME_HEIGHT,
-    physics: { 
+    physics: {
         default: 'arcade',
-        arcade: { debug: false } // Để false cho game mượt
+        arcade: { debug: true } 
     },
-    // Chú ý: Scene nào viết trước sẽ chạy trước (MenuScene)
-    scene: [MenuScene, MainScene] 
+    scene: [MenuScene, MainScene]
 };
 
 new Phaser.Game(config);

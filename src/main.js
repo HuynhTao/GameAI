@@ -109,7 +109,7 @@ class MainScene extends Phaser.Scene {
         this.load.spritesheet('punch', 'assets/punch.png', { frameWidth: 96, frameHeight: 63 });
 
         this.load.spritesheet('enemy-idle1', 'assets/Player Beat Em Up Enemy/Idle-outline-enemy.png', { frameWidth: 32, frameHeight: 32 });
-        this.load.spritesheet('enemy-walk1', 'assets/Player Beat Em Up Enemy/Idle-outline-enemy.png', { frameWidth: 32, frameHeight: 32 }); // Cần đổi ảnh walk cho bot nếu có
+        this.load.spritesheet('enemy-walk1', 'assets/Player Beat Em Up Enemy/Idle-outline-enemy.png', { frameWidth: 32, frameHeight: 32 }); 
         this.load.spritesheet('enemy-punch1', 'assets/Player Beat Em Up Enemy/Punch-outline-enemy.png', { frameWidth: 32, frameHeight: 32 });
 
         this.load.image('car', 'assets/car.png');
@@ -119,7 +119,7 @@ class MainScene extends Phaser.Scene {
     create() {
         this.isGameOver = false;
         
-        // BIẾN QUẢN LÝ GAME: Đếm số bot đã diệt
+        
         this.botsDefeated = 0;
         this.targetKills = 5;
 
@@ -185,7 +185,7 @@ class MainScene extends Phaser.Scene {
         this.player = this.physics.add.sprite(200, 500, 'idle');
         this.player.setScale(2).body.setAllowGravity(false);
         this.player.setCollideWorldBounds(true);
-        // THÊM: canAttack để check cooldown (delay) khi đánh
+        
         this.player.setData({ hp: 100, maxHp: 100, canAttack: true });
         this.player.body.setSize(30, 15);
         this.player.body.setOffset(33, 48);
@@ -311,12 +311,12 @@ class MainScene extends Phaser.Scene {
             this.player.play('walk', true);
         }
 
-        // DELAY TẤN CÔNG (COOLDOWN 0.2s - 200ms)
+       
         if (Phaser.Input.Keyboard.JustDown(this.attackKey) && this.player.getData('canAttack')) {
             this.player.play('punch', true);
             this.player.setData('canAttack', false);
             
-            // Hồi chiêu sau 200ms
+            
             this.time.delayedCall(200, () => {
                 if (this.player && this.player.active) {
                     this.player.setData('canAttack', true);
@@ -366,7 +366,7 @@ class MainScene extends Phaser.Scene {
         const dirY = this.enemy.y > this.player.y ? 1 : -1;
 
         this.enemy.setVelocity(dirX * speed, dirY * speed);
-        this.enemy.flipX = dirX < 0; // Quay mặt ngược lại để chạy
+        this.enemy.flipX = dirX < 0;
         this.enemy.play('enemy-walk-anim', true);
     }
 
@@ -377,7 +377,7 @@ class MainScene extends Phaser.Scene {
         this.enemy.setData('isPunching', true);
         this.enemy.setData('canPunch', false);
 
-        this.enemy.flipX = this.player.x < this.enemy.x; // Quay mặt về phía player
+        this.enemy.flipX = this.player.x < this.enemy.x; 
         this.enemy.play('enemy-punch-anim', true);
     }
 
@@ -512,7 +512,7 @@ class MainScene extends Phaser.Scene {
         this.enemy.setVelocityX(dir * 50);
 
         if (enemyHp <= 0) {
-            // TĂNG ĐIỂM TIÊU DIỆT KHI BOT CHẾT
+            
             this.botsDefeated++;
 
             this.enemy.body.enable = false;
@@ -530,7 +530,7 @@ class MainScene extends Phaser.Scene {
                         this.enemy = null;
 
                         if (!this.isGameOver) {
-                            // KIỂM TRA ĐIỀU KIỆN THẮNG (5 KILLS)
+                            
                             if (this.botsDefeated >= this.targetKills) {
                                 this.triggerWinGame();
                             } else {
@@ -577,15 +577,15 @@ class MainScene extends Phaser.Scene {
         }).setOrigin(0.5).setScrollFactor(0).setDepth(200);
     }
 
-    // HÀM MỚI: XỬ LÝ KHI WIN GAME
+    
     triggerWinGame() {
         this.isGameOver = true;
 
         this.player.body.enable = false;
         this.player.setVelocity(0);
-        this.player.play('idle', true); // Dừng lại tạo dáng
+        this.player.play('idle', true); 
 
-        // Hiệu ứng ăn mừng (nhảy nhẹ)
+        
         this.tweens.add({
             targets: this.player,
             y: this.player.y - 40,
@@ -609,10 +609,10 @@ class MainScene extends Phaser.Scene {
         this.add.text(20, 20, 'PLAYER', { fontSize: '18px', fill: '#fff', fontStyle: 'bold' }).setScrollFactor(0).setDepth(100);
         this.enemyLabel = this.add.text(GAME_WIDTH - 120, 20, 'ENEMY', { fontSize: '18px', fill: '#fff', fontStyle: 'bold' }).setScrollFactor(0).setDepth(100);
         
-        // THÊM DÒNG HIỂN THỊ ĐÃ TIÊU DIỆT
+        
         this.killCountText = this.add.text(GAME_WIDTH / 2, 20, `ĐÃ TIÊU DIỆT: 0/5`, { fontSize: '20px', fill: '#ffcc00', fontStyle: 'bold' }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(100);
 
-        // BẢNG LOG CHI TIẾT (SUPER DETAILED) - GIỮ NGUYÊN HOÀN TOÀN
+        
         this.botLogText = this.add.text(GAME_WIDTH - 20, 90, 'Đang tải dữ liệu AI...', {
             fontSize: '13px',
             fontFamily: 'monospace',
